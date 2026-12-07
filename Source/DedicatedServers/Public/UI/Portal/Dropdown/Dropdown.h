@@ -16,8 +16,10 @@ UCLASS()
 class DEDICATEDSERVERS_API UDropdown : public UUserWidget
 {
 	GENERATED_BODY()
+	friend class FWidgetLifecycleVerification;
 	
 public:
+    void CloseDropdown() { Collapse(); }
 	
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UWidgetSwitcher>	WidgetSwitcher;
@@ -56,6 +58,7 @@ public:
 protected:
 	
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	void SetStyleTransparent();
 	virtual void NativePreConstruct() override;
 	

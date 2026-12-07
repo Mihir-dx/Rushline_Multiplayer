@@ -1,0 +1,12 @@
+{
+  "name": "rushline-eos-room-codes",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test rooms.test.mjs eos-proof.test.mjs" },
+  "dependencies": {
+    "@aws-sdk/client-cognito-identity-provider": "^3.0.0",
+    "@aws-sdk/client-dynamodb": "^3.0.0",
+    "@aws-sdk/util-dynamodb": "^3.0.0",
+    "jose": "^6.0.0"
+  }
+}

@@ -17,38 +17,69 @@ void USignInOverlay::NativeConstruct()
 
 	check(PortalManagerClass);
 	
-	PortalManager = NewObject<UPortalManager>(this, PortalManagerClass);
+	const bool bReusingManager = IsValid(PortalManager);
+	if (!PortalManager) PortalManager = NewObject<UPortalManager>(this, PortalManagerClass);
 	
 	//SignInPage
-	SignInPage->Button_SignIn->OnClicked.AddDynamic(this, &USignInOverlay::SignInButtonClicked);
-	PortalManager->SignInStatusMessageDelegate.AddDynamic(SignInPage, &USignInPage::UpdateStatusMessage);
+	SignInPage->Button_SignIn->OnClicked.AddUniqueDynamic(this, &USignInOverlay::SignInButtonClicked);
+	PortalManager->SignInStatusMessageDelegate.AddUniqueDynamic(SignInPage, &USignInPage::UpdateStatusMessage);
 	
 	//SignUpPage
-	SignInPage->Button_SignUp->OnClicked.AddDynamic(this, &USignInOverlay::ShowSignUpPage);
+	SignInPage->Button_SignUp->OnClicked.AddUniqueDynamic(this, &USignInOverlay::ShowSignUpPage);
 	
 	//Quit Game
-	SignInPage->Button_Quit->OnClicked.AddDynamic(PortalManager, &UPortalManager::QuitGame);
+	SignInPage->Button_Quit->OnClicked.AddUniqueDynamic(PortalManager, &UPortalManager::QuitGame);
 	
 	//Back Button Functionality
-	SignUpPage->Button_Back->OnClicked.AddDynamic(this, &USignInOverlay::ShowSignInPage);
+	SignUpPage->Button_Back->OnClicked.AddUniqueDynamic(this, &USignInOverlay::ShowSignInPage);
 	
 	//SignUp Button Clicked
-	SignUpPage->Button_SignUp->OnClicked.AddDynamic(this, &USignInOverlay::SignUpButtonClicked);
-	PortalManager->SignUpStatusMessageDelegate.AddDynamic(SignUpPage, &USignUpPage::UpdateStatusMessage);
-	PortalManager->OnSignUpSucceeded.AddDynamic(this, &USignInOverlay::OnSignUpSucceeded);
+	SignUpPage->Button_SignUp->OnClicked.AddUniqueDynamic(this, &USignInOverlay::SignUpButtonClicked);
+	PortalManager->SignUpStatusMessageDelegate.AddUniqueDynamic(SignUpPage, &USignUpPage::UpdateStatusMessage);
+	PortalManager->OnSignUpSucceeded.AddUniqueDynamic(this, &USignInOverlay::OnSignUpSucceeded);
 	
 	//Confirm SignUp
-	ConfirmSignUpPage->Button_Confirm->OnClicked.AddDynamic(this, &USignInOverlay::ConfirmButtonClicked);
-	ConfirmSignUpPage->Button_Back->OnClicked.AddDynamic(this, &USignInOverlay::ShowSignUpPage);
-	PortalManager->OnConfirmSucceeded.AddDynamic(this, &USignInOverlay::OnConfirmSucceeded);
-	PortalManager->ConfirmStatusMessageDelegate.AddDynamic(ConfirmSignUpPage, &UConfirmSignUpPage::UpdateStatusMessage);
+	ConfirmSignUpPage->Button_Confirm->OnClicked.AddUniqueDynamic(this, &USignInOverlay::ConfirmButtonClicked);
+	ConfirmSignUpPage->Button_Back->OnClicked.AddUniqueDynamic(this, &USignInOverlay::ShowSignUpPage);
+	PortalManager->OnConfirmSucceeded.AddUniqueDynamic(this, &USignInOverlay::OnConfirmSucceeded);
+	PortalManager->ConfirmStatusMessageDelegate.AddUniqueDynamic(ConfirmSignUpPage, &UConfirmSignUpPage::UpdateStatusMessage);
 	
 	//Success Confirmed Page
-	SuccessConfirmedPage->Button_Ok->OnClicked.AddDynamic(this, &USignInOverlay::ShowSignInPage);
+	SuccessConfirmedPage->Button_Ok->OnClicked.AddUniqueDynamic(this, &USignInOverlay::ShowSignInPage);
+	if (bReusingManager)
+	{
+		// Destruction cancelled any pending forms. Retained input can be retried.
+		SignInPage->UpdateStatusMessage(FString(), true);
+		SignUpPage->UpdateStatusMessage(FString(), true);
+		ConfirmSignUpPage->UpdateStatusMessage(FString(), false);
+		ConfirmSignUpPage->RefreshInputState();
+	}
 	
 	//Automatic Signin
 	ShowSignInPage();
 	AutoSignIn();
+}
+
+void USignInOverlay::NativeDestruct()
+{
+	if (PortalManager)
+	{
+		PortalManager->CancelAccountRequests();
+		PortalManager->SignInStatusMessageDelegate.RemoveDynamic(SignInPage, &USignInPage::UpdateStatusMessage);
+		PortalManager->SignUpStatusMessageDelegate.RemoveDynamic(SignUpPage, &USignUpPage::UpdateStatusMessage);
+		PortalManager->OnSignUpSucceeded.RemoveDynamic(this, &USignInOverlay::OnSignUpSucceeded);
+		PortalManager->OnConfirmSucceeded.RemoveDynamic(this, &USignInOverlay::OnConfirmSucceeded);
+		PortalManager->ConfirmStatusMessageDelegate.RemoveDynamic(ConfirmSignUpPage, &UConfirmSignUpPage::UpdateStatusMessage);
+		SignInPage->Button_Quit->OnClicked.RemoveDynamic(PortalManager, &UPortalManager::QuitGame);
+	}
+	SignInPage->Button_SignIn->OnClicked.RemoveDynamic(this, &USignInOverlay::SignInButtonClicked);
+	SignInPage->Button_SignUp->OnClicked.RemoveDynamic(this, &USignInOverlay::ShowSignUpPage);
+	SignUpPage->Button_Back->OnClicked.RemoveDynamic(this, &USignInOverlay::ShowSignInPage);
+	SignUpPage->Button_SignUp->OnClicked.RemoveDynamic(this, &USignInOverlay::SignUpButtonClicked);
+	ConfirmSignUpPage->Button_Confirm->OnClicked.RemoveDynamic(this, &USignInOverlay::ConfirmButtonClicked);
+	ConfirmSignUpPage->Button_Back->OnClicked.RemoveDynamic(this, &USignInOverlay::ShowSignUpPage);
+	SuccessConfirmedPage->Button_Ok->OnClicked.RemoveDynamic(this, &USignInOverlay::ShowSignInPage);
+	Super::NativeDestruct();
 }
 
 void USignInOverlay::AutoSignIn()

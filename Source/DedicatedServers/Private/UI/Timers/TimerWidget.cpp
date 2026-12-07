@@ -43,7 +43,8 @@ void UTimerWidget::OnTimerStopped(float CountdownTimeLeft, ECountdownTimerType T
 
 FString UTimerWidget::FormatTimeAsString(float TimeSeconds) const
 {
-	TimeSeconds = bCanBeNegative ? TimeSeconds : FMath::Abs(TimeSeconds);
+	if (!FMath::IsFinite(TimeSeconds)) TimeSeconds = 0.f;
+	TimeSeconds = bCanBeNegative ? TimeSeconds : FMath::Max(0.f, TimeSeconds);
 	FString DisplayTimeString;
 	if (bShowCentiSeconds)
 	{
@@ -53,8 +54,11 @@ FString UTimerWidget::FormatTimeAsString(float TimeSeconds) const
 	{
 		const TCHAR* NegativeModifier = TimeSeconds < 0.f? TEXT("-") : TEXT("");
 		TimeSeconds = FMath::Abs(TimeSeconds);
-		const int32 NumMinutes = FMath::FloorToInt(TimeSeconds/60.f);
-		const int32 NumSeconds = FMath::FloorToInt(TimeSeconds-(NumMinutes*60.f));
+		// Round the total before splitting, so 59.9 becomes 01:00 instead of 00:60.
+		// Preserve the existing truncation for deliberately signed timers.
+		const int32 WholeSeconds = bCanBeNegative ? FMath::FloorToInt(TimeSeconds) : FMath::CeilToInt(TimeSeconds);
+		const int32 NumMinutes = WholeSeconds / 60;
+		const int32 NumSeconds = WholeSeconds % 60;
 		
 		// Create string, including leading zeroes
 		DisplayTimeString = FString::Printf(TEXT("%s%02d:%02d"), NegativeModifier, NumMinutes, NumSeconds);

@@ -1,5 +1,8 @@
 ﻿#include "Lobby/LobbyState.h"
 #include "Net/UnrealNetwork.h"
+#include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
+#include "Player/DSPlayerController.h"
 
 ALobbyState::ALobbyState()
 {
@@ -12,16 +15,45 @@ void ALobbyState::GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& Ou
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ALobbyState, PlayerInfoArray);	// Marked for Replication
+	DOREPLIFETIME(ALobbyState, ControlState);
 }
 
 void ALobbyState::AddPlayerInfo(const FLobbyPlayerInfo& PlayerInfo)
 {
+	if (!HasAuthority() || PlayerInfo.Username.IsEmpty()) return;
 	PlayerInfoArray.AddPlayer(PlayerInfo);
+	OnRep_LobbyPlayerInfo();
+	ForceNetUpdate();
 }
 
 void ALobbyState::RemovePlayerInfo(const FString& Username)
 {
+	if (!HasAuthority()) return;
 	PlayerInfoArray.RemovePlayer(Username);
+	OnRep_LobbyPlayerInfo();
+	ForceNetUpdate();
+}
+
+void ALobbyState::SetControlState(const FLobbyControlState& NewState)
+{
+	if (!HasAuthority()) return;
+	ControlState = NewState;
+	ForceNetUpdate();
+	OnRep_ControlState();
+}
+
+void ALobbyState::OnRep_ControlState()
+{
+	OnLobbyControlChanged.Broadcast();
+	if (ControlState.bIsLobby && GetWorld())
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			if (ADSPlayerController* Controller = Cast<ADSPlayerController>(It->Get())) Controller->RefreshLobbyPresentation();
+}
+
+float ALobbyState::GetCountdownRemaining() const
+{
+	const AGameStateBase* State = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	return ControlState.GetRemaining(State ? State->GetServerWorldTimeSeconds() : 0.0);
 }
 
 TArray<FLobbyPlayerInfo> ALobbyState::GetPlayers() const

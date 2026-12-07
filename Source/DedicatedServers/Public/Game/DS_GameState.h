@@ -17,8 +17,10 @@ public:
 	ADS_GameState();
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	
-	UPROPERTY(ReplicatedUsing=OnRep_LobbyState)
+	UPROPERTY(ReplicatedUsing=OnRep_LobbyState, BlueprintReadOnly, Category="Lobby")
 	TObjectPtr<ALobbyState> LobbyState;
+
+	void EnsureLobbyState();
 	
 	UPROPERTY(BlueprintAssignable)
 	FOnLobbyStateInitialized OnLobbyStateInitialized;

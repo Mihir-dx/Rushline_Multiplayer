@@ -1,5 +1,6 @@
 #include "UI/Portal/Dashboard/CareerPage.h"
 #include "Components/TextBlock.h"
+#include "Components/ScrollBox.h"
 #include "UI/HTTP/HTTPRequestTypes.h"
 
 void UCareerPage::NativeConstruct()
@@ -21,4 +22,13 @@ void UCareerPage::OnRetrieveMatchStats(const FDSRetrieveMatchStatsResponse& Retr
 void UCareerPage::SetStatusMessage(const FString& StatusMessage, bool bShouldResetWidgets)
 {
 	TextBlock_StatusMessage->SetText(FText::FromString(StatusMessage));
+	if (bShouldResetWidgets)
+	{
+		TextBlock_Username->SetText(FText::GetEmpty());
+		const FText Unavailable = FText::FromString(TEXT("\u2014"));
+		TextBlock_Wins->SetText(Unavailable);
+		TextBlock_Losses->SetText(Unavailable);
+		ScrollBox_Achievements->ClearChildren();
+		ScrollBox_Achievements->ScrollToStart();
+	}
 }

@@ -11,11 +11,40 @@
 #include "UI/Interfaces/HUDManagement.h"
 #include "GameFramework/HUD.h"
 
+UWorld* UPortalManager::GetWorld() const
+{
+    // Refresh/logout remain owned by the session after their original menu
+    // world is destroyed by hosting, joining or travelling to the next round.
+    return AuthenticatedPlayer.IsValid() ? AuthenticatedPlayer->GetWorld() : Super::GetWorld();
+}
+
+FHttpRequestRef UPortalManager::CreateAccountRequest()
+{
+    return FHttpModule::Get().CreateRequest();
+}
+
+void UPortalManager::CancelAccountRequests()
+{
+    TArray<FHttpRequestPtr> Cancelled = MoveTemp(AccountRequests);
+    AccountRequests.Reset();
+    for (const FHttpRequestPtr& Request : Cancelled)
+    {
+        Request->OnProcessRequestComplete().Unbind();
+        Request->CancelRequest();
+    }
+}
+
+void UPortalManager::BeginDestroy()
+{
+    CancelAccountRequests();
+    Super::BeginDestroy();
+}
+
 void UPortalManager::SignIn(const FString& Username, const FString& Password)
 {
-    SignInStatusMessageDelegate.Broadcast(TEXT("Signing In..."), false);
     check(APIData)
-    TSharedPtr<IHttpRequest> Request = FHttpModule::Get().CreateRequest();
+    FHttpRequestRef Request = CreateAccountRequest();
+    AccountRequests.Add(Request);
     Request->OnProcessRequestComplete().BindUObject(this, &UPortalManager::SignIn_Response);
     const FString APIUrl = APIData->GetAPIEndpoint(DedicatedServersTags::PortalAPI::SignIn);
     Request->SetURL(APIUrl);
@@ -29,61 +58,43 @@ void UPortalManager::SignIn(const FString& Username, const FString& Password)
     };
     const FString Content = SerializeJsonContent(Params);
     Request->SetContentAsString(Content);
-    Request->ProcessRequest();
+    SignInStatusMessageDelegate.Broadcast(TEXT("Signing In..."), false);
+    if (AccountRequests.Contains(Request)) StartRequest(Request);
 }
 
 void UPortalManager::SignIn_Response(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
 {
-    if (!bWasSuccessful || !Response.IsValid())
+    if (!Request.IsValid() || AccountRequests.Remove(Request) == 0) return;
+    TSharedPtr<FJsonObject> JsonObject;
+    FDSInitiateAuthResponse AuthResponse;
+    if (!ReadJsonResponse(Response, bWasSuccessful, JsonObject) ||
+        !FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &AuthResponse) ||
+        AuthResponse.AuthenticationResult.IdToken.IsEmpty() || AuthResponse.AuthenticationResult.AccessToken.IsEmpty())
     {
         SignInStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
         return;
     }
-    
-    TSharedPtr<FJsonObject> JsonObject;
-    TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-    
-    if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+    UDSLocalPlayerSubsystem* Local = GetDSLocalPlayerSubsystem();
+    APlayerController* Controller = GEngine && GetWorld() ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr;
+    IHUDManagement* HUD = IsValid(Controller) ? Cast<IHUDManagement>(Controller->GetHUD()) : nullptr;
+    if (!IsValid(Local) || !HUD)
     {
-        if (ContainsErrors(JsonObject))
-        {
-            SignInStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-            return;
-        }
-        
-        FDSInitiateAuthResponse InitiateAuthResponse;
-        FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &InitiateAuthResponse);
-        InitiateAuthResponse.Dump();
-        
-        UDSLocalPlayerSubsystem* LocalPlayerSubsystem = GetDSLocalPlayerSubsystem();
-        if (IsValid(LocalPlayerSubsystem))
-        {
-            if (InitiateAuthResponse.AuthenticationResult.IdToken.IsEmpty())
-            {
-                SignInStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-                return;
-            }
-            LocalPlayerSubsystem->InitializeToken(InitiateAuthResponse.AuthenticationResult, this);
-            LocalPlayerSubsystem->Username = LastUsername;
-            LocalPlayerSubsystem->Email = InitiateAuthResponse.email;
-        }
-        
-        APlayerController* LocalPlayerController = GEngine->GetFirstLocalPlayerController(GetWorld());
-        if (IsValid(LocalPlayerController))
-        {
-            if (IHUDManagement* HUDManagementInterface = Cast<IHUDManagement>(LocalPlayerController->GetHUD()))
-            {
-                HUDManagementInterface->OnSignIn();
-            }
-        }
+        SignInStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
+        return;
     }
+    AuthenticatedPlayer = Local;
+    Local->InitializeToken(AuthResponse.AuthenticationResult, this);
+    Local->Username = LastUsername;
+    Local->Username = Local->GetAccountUsername();
+    Local->Email = AuthResponse.email;
+    HUD->OnSignIn();
 }
 
 void UPortalManager::SignUp(const FString& Username, const FString& Password, const FString& Email)
 {
-    SignUpStatusMessageDelegate.Broadcast(TEXT("Creating a new account..."), false);
     check(APIData)
-TSharedPtr<IHttpRequest> Request = FHttpModule::Get().CreateRequest();
+    FHttpRequestRef Request = CreateAccountRequest();
+    AccountRequests.Add(Request);
     Request->OnProcessRequestComplete().BindUObject(this, &UPortalManager::SignUp_Response);
     const FString APIUrl = APIData->GetAPIEndpoint(DedicatedServersTags::PortalAPI::SignUp);
     Request->SetURL(APIUrl);
@@ -99,37 +110,30 @@ TSharedPtr<IHttpRequest> Request = FHttpModule::Get().CreateRequest();
     };
     const FString Content = SerializeJsonContent(Params);
     Request->SetContentAsString(Content);
-    Request->ProcessRequest();
+    SignUpStatusMessageDelegate.Broadcast(TEXT("Creating a new account..."), false);
+    if (AccountRequests.Contains(Request)) StartRequest(Request);
 }
 
 void UPortalManager::SignUp_Response(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
 {
-    if (!bWasSuccessful)
+    if (!Request.IsValid() || AccountRequests.Remove(Request) == 0) return;
+    TSharedPtr<FJsonObject> JsonObject;
+    FDSSignUpResponse SignUpResponse;
+    if (!ReadJsonResponse(Response, bWasSuccessful, JsonObject) ||
+        !FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &SignUpResponse) || SignUpResponse.UserSub.IsEmpty())
     {
         SignUpStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
+        return;
     }
-    
-    TSharedPtr<FJsonObject> JsonObject;
-    TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-    
-    if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
-    {
-        if (ContainsErrors(JsonObject))
-        {
-            SignUpStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-            return;
-        }
-        
-        FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &LastSignUpResponse);
-        OnSignUpSucceeded.Broadcast();
-    }
+    LastSignUpResponse = MoveTemp(SignUpResponse);
+    OnSignUpSucceeded.Broadcast();
 }
 
 void UPortalManager::Confirm(const FString& ConfirmationCode)
 {
     check(APIData)
-    ConfirmStatusMessageDelegate.Broadcast(TEXT("Checking Verification Code..."), false);
-    TSharedPtr<IHttpRequest> Request = FHttpModule::Get().CreateRequest();
+    FHttpRequestRef Request = CreateAccountRequest();
+    AccountRequests.Add(Request);
     Request->OnProcessRequestComplete().BindUObject(this, &UPortalManager::Confirm_Response);
     const FString APIUrl = APIData->GetAPIEndpoint(DedicatedServersTags::PortalAPI::ConfirmSignUp);
     Request->SetURL(APIUrl);
@@ -142,35 +146,25 @@ void UPortalManager::Confirm(const FString& ConfirmationCode)
     };
     const FString Content = SerializeJsonContent(Params);
     Request->SetContentAsString(Content);
-    Request->ProcessRequest();
+    ConfirmStatusMessageDelegate.Broadcast(TEXT("Checking Verification Code..."), false);
+    if (AccountRequests.Contains(Request)) StartRequest(Request);
 }
 
 void UPortalManager::Confirm_Response(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
 {
-    if (!bWasSuccessful)
-    {
-        ConfirmStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-    }
-    
+    if (!Request.IsValid() || AccountRequests.Remove(Request) == 0) return;
     TSharedPtr<FJsonObject> JsonObject;
-    TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-    
-    if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+    if (!ReadJsonResponse(Response, bWasSuccessful, JsonObject))
     {
-        if (ContainsErrors(JsonObject))
+        FString Exception;
+        if (JsonObject.IsValid() && JsonObject->TryGetStringField(TEXT("name"), Exception) &&
+            Exception.Equals(TEXT("CodeMismatchException")))
         {
-            if (JsonObject->HasField(TEXT("name")))
-            {
-                FString Exception = JsonObject->GetStringField(TEXT("name"));
-                if (Exception.Equals(TEXT("CodeMismatchException")))
-                {
-                    ConfirmStatusMessageDelegate.Broadcast(TEXT("Incorrect Verification Code"), true);
-                    return;
-                }
-            }
-            ConfirmStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
+            ConfirmStatusMessageDelegate.Broadcast(TEXT("Incorrect Verification Code"), true);
             return;
         }
+        ConfirmStatusMessageDelegate.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
+        return;
     }
     OnConfirmSucceeded.Broadcast();
 }
@@ -205,7 +199,7 @@ void UPortalManager::RefreshTokens(const FString& RefreshToken)
     };
     const FString Content = SerializeJsonContent(Params);
     Request->SetContentAsString(Content);
-    if (!Request->ProcessRequest()) bRefreshInFlight = false;
+    StartRequest(Request);
 }
 
 void UPortalManager::RefreshToken_Response(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
@@ -213,35 +207,26 @@ void UPortalManager::RefreshToken_Response(FHttpRequestPtr Request, FHttpRespons
     if (Request != RefreshRequest) return;
     RefreshRequest.Reset();
     bRefreshInFlight = false;
-    const UDSLocalPlayerSubsystem* CurrentAccount = GetDSLocalPlayerSubsystem();
-    if (!CurrentAccount || CurrentAccount->GetAuthenticationGeneration() != RefreshAuthenticationGeneration) return;
-    if (!bWasSuccessful || !Response.IsValid() || Response->GetResponseCode() != 200) return;
-    
+    UDSLocalPlayerSubsystem* Local = GetDSLocalPlayerSubsystem();
+    if (!Local || Local->GetAuthenticationGeneration() != RefreshAuthenticationGeneration) return;
     TSharedPtr<FJsonObject> JsonObject;
-    TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-    
-    if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
-    {
-        if (ContainsErrors(JsonObject)) return;
-        
-        FDSInitiateAuthResponse InitiateAuthResponse;
-        FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &InitiateAuthResponse);
-        if (InitiateAuthResponse.AuthenticationResult.IdToken.IsEmpty() || InitiateAuthResponse.AuthenticationResult.AccessToken.IsEmpty()) return;
-        
-        UDSLocalPlayerSubsystem* LocalPlayerSubsystem = GetDSLocalPlayerSubsystem();
-        if (IsValid(LocalPlayerSubsystem))
-        {
-            LocalPlayerSubsystem->UpdateTokens(
-                InitiateAuthResponse.AuthenticationResult.AccessToken,
-                InitiateAuthResponse.AuthenticationResult.IdToken
-                );
-        }
-    }
+    FDSInitiateAuthResponse AuthResponse;
+    if (!ReadJsonResponse(Response, bWasSuccessful, JsonObject) ||
+        !FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &AuthResponse) ||
+        AuthResponse.AuthenticationResult.IdToken.IsEmpty() || AuthResponse.AuthenticationResult.AccessToken.IsEmpty()) return;
+    Local->UpdateTokens(AuthResponse.AuthenticationResult.AccessToken, AuthResponse.AuthenticationResult.IdToken);
 }
 
 void UPortalManager::SignOut(const FString& AccessToken)
 {
-    check(APIData)
+    if (bSignOutInFlight) return;
+    if (!IsValid(APIData) || AccessToken.IsEmpty())
+    {
+        SignOutStatusMessageDelegate.Broadcast(TEXT("Unable to sign out. Please try again."), true);
+        return;
+    }
+    bSignOutInFlight = true;
+    SignOutStatusMessageDelegate.Broadcast(TEXT("Signing out..."), false);
     TSharedPtr<IHttpRequest> Request = FHttpModule::Get().CreateRequest();
     Request->OnProcessRequestComplete().BindUObject(this, &UPortalManager::SignOut_Response);
     const FString APIUrl = APIData->GetAPIEndpoint(DedicatedServersTags::PortalAPI::SignOut);
@@ -254,25 +239,19 @@ void UPortalManager::SignOut(const FString& AccessToken)
     };
     const FString Content = SerializeJsonContent(Params);
     Request->SetContentAsString(Content);
-    Request->ProcessRequest();
+    StartRequest(Request);
 }
 
 void UPortalManager::SignOut_Response(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
 {    
-    if (!bWasSuccessful || !Response.IsValid() || Response->GetResponseCode() != 200)
-    { return; }
-    
+    bSignOutInFlight = false;
     TSharedPtr<FJsonObject> JsonObject;
-    TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-    
-    if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+    if (!ReadJsonResponse(Response, bWasSuccessful, JsonObject))
     {
-        if (ContainsErrors(JsonObject))
-        {
-            return;
-        }
+        SignOutStatusMessageDelegate.Broadcast(TEXT("Unable to sign out. Please try again."), true);
+        return;
     }
-    
+
     if (UDSLocalPlayerSubsystem* LocalPlayerSubsystem = GetDSLocalPlayerSubsystem(); IsValid(LocalPlayerSubsystem))
     {
         LocalPlayerSubsystem->ClearSession();

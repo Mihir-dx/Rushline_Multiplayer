@@ -2,6 +2,7 @@
 
 void FLobbyPlayerInfoArray::AddPlayer(const FLobbyPlayerInfo& NewPlayerInfo)
 {
+	if (Players.ContainsByPredicate([&](const FLobbyPlayerInfo& Info) { return Info.Username == NewPlayerInfo.Username; })) return;
 	int32 Index = Players.Add(NewPlayerInfo);
 	MarkItemDirty(Players[Index]);
 	Players[Index].PostReplicatedAdd(*this);

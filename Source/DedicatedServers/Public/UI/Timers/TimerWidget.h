@@ -66,4 +66,5 @@ protected:
 	bool bHiddenWhenInactive = true;
 	
 	FString FormatTimeAsString(float TimeSeconds) const;
+	friend class FCountdownFormattingTest;
 };

@@ -1,6 +1,8 @@
 ﻿#include "Game/DS_GameModeBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "Player/DSPlayerController.h"
+#include "Game/DS_GameInstanceSubsystem.h"
+#include "Misc/PackageName.h"
 #if defined(WITH_GAMELIFT) && WITH_GAMELIFT
 #include "GameLiftServerSDK.h"
 #endif
@@ -72,32 +74,31 @@ void ADS_GameModeBase::OnCountdownTimerFinished(ECountdownTimerType Type)
 	
 }
 
-void ADS_GameModeBase::TrySeamlessTravel(TSoftObjectPtr<UWorld> DestinationMap)
+bool ADS_GameModeBase::TrySeamlessTravel(TSoftObjectPtr<UWorld> DestinationMap)
 {
-	//Server Travel
-	const FString MapName = DestinationMap.ToSoftObjectPath().GetAssetName();
-	if (GIsEditor)
+	const FString MapName = DestinationMap.ToSoftObjectPath().GetLongPackageName();
+	if (MapName.IsEmpty() || !FPackageName::IsValidLongPackageName(MapName) || !FPackageName::DoesPackageExist(MapName))
 	{
-		//To Play in Standalone Mode (In Editor)
+		UE_LOG(LogTemp, Error, TEXT("Travel destination is missing or unavailable: %s"), *MapName);
+		return false;
+	}
+	if (GetNetMode() == NM_Standalone)
+	{
 		UGameplayStatics::OpenLevelBySoftObjectPtr(this, DestinationMap);
+		return true;
 	}
-	else
-	{
-		//To play in any server -> Gamelift EC2 or Anywhere
-		GetWorld()->ServerTravel(MapName);
-	}
+	return GetWorld()->ServerTravel(MapName);
 }
 
 void ADS_GameModeBase::RemovePlayerSession(AController* Exiting)
 {
 	ADSPlayerController* DSPlayerController = Cast<ADSPlayerController>(Exiting);
-	if (!IsValid(DSPlayerController)) return;
-	
-#if defined(WITH_GAMELIFT) && WITH_GAMELIFT
-	
-	const FString& PlayerSessionId = DSPlayerController->PlayerSessionId;
-	if (!PlayerSessionId.IsEmpty())
-		Aws::GameLift::Server::RemovePlayerSession(TCHAR_TO_ANSI(*PlayerSessionId));
-
-#endif
+	if (!IsValid(DSPlayerController) || DSPlayerController->bConnectionTransferred) return;
+	if (UGameInstance* Instance = GetGameInstance())
+		if (UDS_GameInstanceSubsystem* Subsystem = Instance->GetSubsystem<UDS_GameInstanceSubsystem>())
+		{
+			Subsystem->ForgetConnection(DSPlayerController);
+			Subsystem->ReleasePlayerSession(DSPlayerController->PlayerSessionId);
+		}
+	DSPlayerController->PlayerSessionId.Reset();
 }
