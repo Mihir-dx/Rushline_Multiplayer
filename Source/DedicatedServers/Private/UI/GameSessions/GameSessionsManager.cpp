@@ -13,122 +13,79 @@
 
 void UGameSessionsManager::JoinGameSession()
 {
+	CancelJoinGameSession();
 	BroadcastJoinGameSessionMessage.Broadcast(TEXT("Searching for Game Session..."), false);
 
 	check(APIData)
 	TSharedPtr<IHttpRequest> Request = FHttpModule::Get().CreateRequest();
+	SessionRequest = Request;
 	Request->OnProcessRequestComplete().BindUObject(this, &UGameSessionsManager::FindOrCreateGameSession_Response);
 	const FString APIUrl = APIData->GetAPIEndpoint(DedicatedServersTags::GameSessionsAPI::FindOrCreateGameSession);
 	Request->SetURL(APIUrl);
 	Request->SetVerb(TEXT("POST"));
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-	Request->ProcessRequest();
+	StartRequest(Request);
 }
 
-void UGameSessionsManager::FindOrCreateGameSession_Response(FHttpRequestPtr Request, FHttpResponsePtr Response,
-	bool bWasSuccessful)
+void UGameSessionsManager::CancelJoinGameSession()
 {
-	if (!bWasSuccessful || !Response.IsValid())
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(CreateSessionTimer);
+	if (SessionRequest.IsValid())
 	{
-		BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-		return;
-	}
-
-	TSharedPtr<FJsonObject> JsonObject;
-	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-
-	if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
-	{
-		if (ContainsErrors(JsonObject))
-		{
-			BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-			return;
-		}
-
-		FDSGameSession GameSession;
-		FString BodyString;
-       
-		if (JsonObject->TryGetStringField(TEXT("body"), BodyString))
-		{
-			TSharedRef<TJsonReader<>> BodyReader = TJsonReaderFactory<>::Create(BodyString);
-			TSharedPtr<FJsonObject> BodyJsonObject;
-
-			if (FJsonSerializer::Deserialize(BodyReader, BodyJsonObject))
-			{
-				FJsonObjectConverter::JsonObjectToUStruct(BodyJsonObject.ToSharedRef(), &GameSession);
-			}
-		}
-		else
-		{
-			FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &GameSession);
-		}
-
-		const FString GameSessionId = GameSession.GameSessionId;
-		const FString GameSessionStatus = GameSession.Status;
-		HandleGameSessionStatus(GameSessionStatus, GameSessionId);
+		SessionRequest->OnProcessRequestComplete().Unbind();
+		SessionRequest->CancelRequest();
+		SessionRequest.Reset();
 	}
 }
 
-void UGameSessionsManager::CreatePlayerSession_Response(FHttpRequestPtr Request, FHttpResponsePtr Response,
-	bool bWasSuccessful)
+void UGameSessionsManager::BeginDestroy()
 {
-    if (!bWasSuccessful || !Response.IsValid())
+	CancelJoinGameSession();
+	Super::BeginDestroy();
+}
+
+void UGameSessionsManager::FindOrCreateGameSession_Response(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
+{
+    if (Request != SessionRequest) return;
+    SessionRequest.Reset();
+    TSharedPtr<FJsonObject> JsonObject;
+    FDSGameSession Session;
+    if (!ReadJsonResponse(Response, bWasSuccessful, JsonObject, true) ||
+        !FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &Session) ||
+        Session.GameSessionId.IsEmpty() || Session.Status.IsEmpty())
     {
         BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-        return; 
+        return;
     }
+    HandleGameSessionStatus(Session.Status, Session.GameSessionId);
+}
 
+void UGameSessionsManager::CreatePlayerSession_Response(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
+{
+    if (Request != SessionRequest) return;
+    SessionRequest.Reset();
     TSharedPtr<FJsonObject> JsonObject;
-    TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-    
-    if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+    FDSPlayerSession Session;
+    if (!ReadJsonResponse(Response, bWasSuccessful, JsonObject, true) ||
+        !FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &Session) ||
+        Session.IpAddress.IsEmpty() || Session.PlayerSessionId.IsEmpty() || Session.PlayerId.IsEmpty() ||
+        Session.Port < 1 || Session.Port > 65535)
     {
-        if (ContainsErrors(JsonObject))
-        {
-            BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-            return;
-        }
-
-        FDSPlayerSession PlayerSession;
-        FString BodyString;
-        
-        if (JsonObject->TryGetStringField(TEXT("body"), BodyString))
-        {
-            TSharedRef<TJsonReader<>> BodyReader = TJsonReaderFactory<>::Create(BodyString);
-            TSharedPtr<FJsonObject> BodyJsonObject;
-
-            if (FJsonSerializer::Deserialize(BodyReader, BodyJsonObject))
-            {
-                FJsonObjectConverter::JsonObjectToUStruct(BodyJsonObject.ToSharedRef(), &PlayerSession);
-            }
-        }
-        else
-        {
-            FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), &PlayerSession);
-        }
-
-        PlayerSession.Dump();
-        
-        APlayerController* LocalPlayerController = GEngine->GetFirstLocalPlayerController(GetWorld());
-            if (IsValid(LocalPlayerController))
-            {
-                FInputModeGameOnly InputModeData;
-                LocalPlayerController->SetInputMode(InputModeData);
-                LocalPlayerController->SetShowMouseCursor(false);
-            }
-
-        if (!PlayerSession.IpAddress.IsEmpty())
-        {
-        	const FString Options = "?PlayerSessionId=" + PlayerSession.PlayerSessionId + "?Username=" + PlayerSession.PlayerId;
-            const FString IpAndPort = PlayerSession.IpAddress + TEXT(":") + FString::FromInt(PlayerSession.Port);
-            const FName Address(*IpAndPort);
-            UGameplayStatics::OpenLevel(this, Address, true, Options);		//Access Options in DS_LobbyGameMode
-        }
-        else
-        {
-            BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
-        }
+        BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
+        return;
     }
+    APlayerController* Controller = GEngine && GetWorld() ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr;
+    if (!IsValid(Controller))
+    {
+        BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
+        return;
+    }
+    // Change input mode only after the complete travel response has been validated.
+    Controller->SetInputMode(FInputModeGameOnly());
+    Controller->SetShowMouseCursor(false);
+    const FString Options = TEXT("?PlayerSessionId=") + Session.PlayerSessionId + TEXT("?Username=") + Session.PlayerId;
+    const FString Address = Session.IpAddress + TEXT(":") + FString::FromInt(Session.Port);
+    UGameplayStatics::OpenLevel(this, FName(*Address), true, Options);
 }
 
 FString UGameSessionsManager::GetUniquePlayerId() const
@@ -155,16 +112,23 @@ void UGameSessionsManager::HandleGameSessionStatus(const FString& Status, const 
 		{
 			TryCreatePlayerSession(DSLocalPlayerSubsystem->Username, SessionId);
 		}
+        else
+        {
+            BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
+        }
 	}
 	else if (Status.Equals(TEXT("ACTIVATING")))
 	{
 		FTimerDelegate CreateSessionDelegate;
 		CreateSessionDelegate.BindUObject(this, &ThisClass::JoinGameSession);
-		APlayerController* LocalPlayerController = GEngine->GetFirstLocalPlayerController(GetWorld());
-		if (IsValid(LocalPlayerController))
-		{
-			LocalPlayerController->GetWorldTimerManager().SetTimer(CreateSessionTimer, CreateSessionDelegate, 1.f, false);
-		}
+        if (GetWorld())
+        {
+            GetWorld()->GetTimerManager().SetTimer(CreateSessionTimer, CreateSessionDelegate, 1.f, false);
+        }
+        else
+        {
+            BroadcastJoinGameSessionMessage.Broadcast(HTTPStatusMessages::SomethingWentWrong, true);
+        }
 	}
 	else
 	{
@@ -176,6 +140,7 @@ void UGameSessionsManager::TryCreatePlayerSession(const FString& PlayerId, const
 {
 	check(APIData)
 	TSharedPtr<IHttpRequest> Request = FHttpModule::Get().CreateRequest();
+	SessionRequest = Request;
 	Request->OnProcessRequestComplete().BindUObject(this, &UGameSessionsManager::CreatePlayerSession_Response);
 	const FString APIUrl = APIData->GetAPIEndpoint(DedicatedServersTags::GameSessionsAPI::CreatePlayerSession);
 	Request->SetURL(APIUrl);
@@ -189,5 +154,5 @@ void UGameSessionsManager::TryCreatePlayerSession(const FString& PlayerId, const
 	const FString Content = SerializeJsonContent(Params);
     
 	Request->SetContentAsString(Content);
-	Request->ProcessRequest();
+	StartRequest(Request);
 }

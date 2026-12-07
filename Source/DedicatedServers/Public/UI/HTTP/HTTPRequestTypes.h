@@ -304,6 +304,10 @@ struct FDSRecordMatchStatsInput
 	
 	UPROPERTY()
 	FString username{};
+    UPROPERTY()
+    FString matchId{};
+    UPROPERTY()
+    FString accessToken{};
 };
 
 USTRUCT()

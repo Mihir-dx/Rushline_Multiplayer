@@ -7,6 +7,7 @@
 
 class UGameSessionsManager;
 class UJoinGame;
+class URushlinePeerRoomMenu;
 
 UCLASS()
 class DEDICATEDSERVERS_API UGamePage : public UUserWidget
@@ -21,9 +22,13 @@ public:
 	UPROPERTY(EditDefaultsOnly)
 	TSubclassOf<UGameSessionsManager> GameSessionsManagerClass;
 	
+    UFUNCTION(BlueprintCallable, Category="Play") void OpenRoomMenu();
+    UFUNCTION(BlueprintCallable, Category="Play") void CloseRoomMenu();
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<URushlinePeerRoomMenu> RoomMenu;
 protected:
 	
-	virtual void NativeConstruct() override;
+    virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	
 private:
 	

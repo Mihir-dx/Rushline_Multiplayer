@@ -7,12 +7,15 @@
 #include "UI/HTTP/HTTPRequestTypes.h"
 #include "PortalManager.generated.h"
 
+class UDSLocalPlayerSubsystem;
+
 UCLASS()
 class DEDICATEDSERVERS_API UPortalManager : public UHTTPRequestManager, public IPortalManagement
 {
 	GENERATED_BODY()
 
 public:
+    virtual UWorld* GetWorld() const override;
 
 	UPROPERTY(BlueprintAssignable)
 	FAPIStatusMessage SignUpStatusMessageDelegate;
@@ -22,6 +25,9 @@ public:
 	
 	UPROPERTY(BlueprintAssignable)
 	FAPIStatusMessage SignInStatusMessageDelegate;
+
+	UPROPERTY(BlueprintAssignable)
+	FAPIStatusMessage SignOutStatusMessageDelegate;
 	
 	UPROPERTY(BlueprintAssignable)
 	FOnAPIRequestSucceeded OnSignUpSucceeded;
@@ -33,6 +39,9 @@ public:
 	void SignUp(const FString& Username, const FString& Password, const FString& Email);
 	void Confirm(const FString& ConfirmationCode);
 	void SignOut(const FString& AccessToken);
+	bool IsSignOutInFlight() const { return bSignOutInFlight; }
+	// Form requests belong to the sign-in overlay; refresh/logout belong to the session.
+	void CancelAccountRequests();
 	
 	//IPortalManagement
 	virtual void RefreshTokens(const FString& RefreshToken) override;
@@ -43,7 +52,17 @@ public:
 	FDSSignUpResponse LastSignUpResponse;
 	FString LastUsername;
 	
+protected:
+	virtual FHttpRequestRef CreateAccountRequest();
+	virtual void BeginDestroy() override;
+
 private:
+    TWeakObjectPtr<UDSLocalPlayerSubsystem> AuthenticatedPlayer;
+	friend class FAccountRequestLifecycleVerification;
+	TArray<FHttpRequestPtr> AccountRequests;
+	friend class FHTTPFailureVerification;
+	friend class FSignOutRecoveryVerification;
+	bool bSignOutInFlight = false;
 	bool bRefreshInFlight = false;
 	FHttpRequestPtr RefreshRequest;
 	uint64 RefreshAuthenticationGeneration = 0;

@@ -19,6 +19,8 @@ UCLASS()
 class DEDICATEDSERVERS_API USignInOverlay : public UUserWidget
 {
 	GENERATED_BODY()
+	friend class FWidgetLifecycleVerification;
+	friend class FAccountRequestLifecycleVerification;
 
 public:
 
@@ -30,6 +32,7 @@ public:
 
 protected:
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	
 private:
 

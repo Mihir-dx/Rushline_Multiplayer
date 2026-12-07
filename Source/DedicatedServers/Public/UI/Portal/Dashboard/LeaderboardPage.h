@@ -30,8 +30,27 @@ public:
 	
 	UPROPERTY(EditDefaultsOnly)
 	TSubclassOf<ULeaderboardCard> LeaderboardCardClass;
+
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> TextBlock_LeaderboardEmpty;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> TextBlock_ScrollHint;
+	UPROPERTY(EditDefaultsOnly, Category="Leaderboard|Appearance", meta=(ClampMin="0.1"))
+	float PulsePeriod = 4.f;
+	UPROPERTY(EditDefaultsOnly, Category="Leaderboard|Appearance", meta=(ClampMin="0", ClampMax="1"))
+	float PulseMinimumOpacity = .9f;
+	UPROPERTY(EditDefaultsOnly, Category="Leaderboard|Appearance")
+	bool bEnablePulse = true;
+	void UpdatePulse(double CurrentTime) const;
+
+protected:
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	
 private:
 	
 	void CalculateLeaderboardPlaces(TArray<FDSLeaderboardItem>& OutLeaderboard);
+	UFUNCTION()
+	void UpdateScrollHint(float Offset);
 };

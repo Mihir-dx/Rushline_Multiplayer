@@ -2,14 +2,22 @@
 
 #include "Lobby/LobbyState.h"
 #include "Net/UnrealNetwork.h"
+#include "Player/DSPlayerController.h"
 
 void ADS_GameState::BeginPlay()
 {
 	Super::BeginPlay();
 	
-	if (HasAuthority())
+	EnsureLobbyState();
+}
+
+void ADS_GameState::EnsureLobbyState()
+{
+	if (!HasAuthority() || IsValid(LobbyState)) return;
+	CreateLobbyState();
+	if (IsValid(LobbyState))
 	{
-		CreateLobbyState();
+		ForceNetUpdate();
 		OnLobbyStateInitialized.Broadcast(LobbyState);
 	}
 }
@@ -46,4 +54,7 @@ void ADS_GameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 void ADS_GameState::OnRep_LobbyState()
 {
 	OnLobbyStateInitialized.Broadcast(LobbyState);
+	if (GetWorld())
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			if (ADSPlayerController* Controller = Cast<ADSPlayerController>(It->Get())) Controller->RefreshLobbyPresentation();
 }

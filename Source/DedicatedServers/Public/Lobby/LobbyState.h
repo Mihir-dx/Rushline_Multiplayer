@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "LobbyPlayerInfo.h"
+#include "Lobby/LobbyControlState.h"
 #include "GameFramework/Info.h"
 #include "LobbyState.generated.h"
 
@@ -18,6 +19,7 @@ struct FLobbyPlayerInfoDelta
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerInfoChanged, const FLobbyPlayerInfo&, PlayerInfo);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLobbyControlChanged);
 
 UCLASS()
 class DEDICATEDSERVERS_API ALobbyState : public AInfo
@@ -34,6 +36,17 @@ public:
 	
 	UPROPERTY(BlueprintAssignable)
 	FOnPlayerInfoChanged OnPlayerInfoRemoved;
+
+	UPROPERTY(BlueprintAssignable, Category="Lobby")
+	FOnLobbyControlChanged OnLobbyControlChanged;
+
+	UFUNCTION(BlueprintPure, Category="Lobby")
+	FLobbyControlState GetControlState() const { return ControlState; }
+
+	UFUNCTION(BlueprintPure, Category="Lobby")
+	float GetCountdownRemaining() const;
+
+	void SetControlState(const FLobbyControlState& NewState);
 	
 	void AddPlayerInfo(const FLobbyPlayerInfo& PlayerInfo);
 	void RemovePlayerInfo(const FString& Username);
@@ -46,6 +59,11 @@ protected:
 	void OnRep_LobbyPlayerInfo();
 	
 private:
+	UPROPERTY(ReplicatedUsing=OnRep_ControlState)
+	FLobbyControlState ControlState;
+
+	UFUNCTION()
+	void OnRep_ControlState();
 		
 	UPROPERTY(ReplicatedUsing=OnRep_LobbyPlayerInfo)
 	FLobbyPlayerInfoArray PlayerInfoArray;

@@ -8,7 +8,7 @@
 
 void UJoinGame::SetStatusMessage(const FString& Message, bool bShouldResetWidgets)
 {
-	TextBlock_StatusMessage->SetText(FText::FromString(Message));
-	if (bShouldResetWidgets)
+	if (TextBlock_StatusMessage) TextBlock_StatusMessage->SetText(FText::FromString(Message));
+	if (bShouldResetWidgets && Button_JoinGame)
 		Button_JoinGame->SetIsEnabled(true);
 }

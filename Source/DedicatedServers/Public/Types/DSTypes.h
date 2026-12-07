@@ -21,6 +21,26 @@ enum class ECountdownTimerType : uint8
 	None UMETA(Display =  "None")
 };
 
+UENUM(BlueprintType)
+enum class EMatchStatus : uint8
+{
+	WaitingForPlayers,
+	PreMatch,
+	Match,
+	PostMatch,
+	SeamlessTravelling
+};
+
+UENUM(BlueprintType)
+enum class ELobbyStatus : uint8
+{
+	WaitingForPlayers,
+	CountdownToSeamlessTravel,
+	SeamlessTravelling,
+	Paused,
+	PreparingMatch
+};
+
 USTRUCT(BlueprintType)
 struct FCountdownTimerHandle
 {
@@ -29,7 +49,7 @@ struct FCountdownTimerHandle
 	UPROPERTY(BlueprintReadWrite)
 	ECountdownTimerState State = ECountdownTimerState::NotStarted;
 	
-	UPROPERTY(BlueprintReadWrite)
+	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly)
 	ECountdownTimerType Type = ECountdownTimerType::None;
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere)

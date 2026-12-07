@@ -7,9 +7,17 @@
 void UDropdown::NativeConstruct()
 {
 	Super::NativeConstruct();
-	Button_Expander->OnClicked.AddDynamic(this, &UDropdown::ToggleDropdown);
-	Button_Expander->OnHovered.AddDynamic(this, &UDropdown::Hover);
-	Button_Expander->OnUnhovered.AddDynamic(this, &UDropdown::UnHover);
+	Button_Expander->OnClicked.AddUniqueDynamic(this, &UDropdown::ToggleDropdown);
+	Button_Expander->OnHovered.AddUniqueDynamic(this, &UDropdown::Hover);
+	Button_Expander->OnUnhovered.AddUniqueDynamic(this, &UDropdown::UnHover);
+}
+
+void UDropdown::NativeDestruct()
+{
+	Button_Expander->OnClicked.RemoveDynamic(this, &UDropdown::ToggleDropdown);
+	Button_Expander->OnHovered.RemoveDynamic(this, &UDropdown::Hover);
+	Button_Expander->OnUnhovered.RemoveDynamic(this, &UDropdown::UnHover);
+	Super::NativeDestruct();
 }
 
 void UDropdown::SetStyleTransparent()

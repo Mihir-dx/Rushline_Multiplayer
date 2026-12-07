@@ -68,9 +68,9 @@ void FDSPlayerSession::Dump() const
 	UE_LOG(LogDedicatedServers, Log, TEXT("FleetId: %s"), *FleetId);
 	UE_LOG(LogDedicatedServers, Log, TEXT("GameSessionId: %s"), *GameSessionId);
 	UE_LOG(LogDedicatedServers, Log, TEXT("IpAddress: %s"), *IpAddress);
-	UE_LOG(LogDedicatedServers, Log, TEXT("PlayerData: %s"), *PlayerData);
+	// PlayerData can contain private-room access metadata.
 	UE_LOG(LogDedicatedServers, Log, TEXT("PlayerId: %s"), *PlayerId);
-	UE_LOG(LogDedicatedServers, Log, TEXT("PlayerSessionId: %s"), *PlayerSessionId);
+	// A player-session ID is a connection credential, not diagnostic output.
 	UE_LOG(LogDedicatedServers, Log, TEXT("Port: %d"), Port);
 	UE_LOG(LogDedicatedServers, Log, TEXT("Status: %s"), *Status);
 	UE_LOG(LogDedicatedServers, Log, TEXT("TerminationTime: %s"), *TerminationTime);
@@ -103,11 +103,8 @@ void FDSNewDeviceMetadata::Dump() const
 void FDSAuthenticationResult::Dump() const
 {
 	UE_LOG(LogDedicatedServers, Log, TEXT("AuthenticationResult:"));
-	UE_LOG(LogDedicatedServers, Log, TEXT("AccessToken: %s"), *AccessToken);
 	UE_LOG(LogDedicatedServers, Log, TEXT("ExpiresIn: %d"), ExpiresIn);
-	UE_LOG(LogDedicatedServers, Log, TEXT("IdToken: %s"), *IdToken);
 	NewDeviceMetadata.Dump();
-	UE_LOG(LogDedicatedServers, Log, TEXT("RefreshToken: %s"), *RefreshToken);
 	UE_LOG(LogDedicatedServers, Log, TEXT("TokenType: %s"), *TokenType);
 }
 

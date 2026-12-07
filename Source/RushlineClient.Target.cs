@@ -1,9 +1,9 @@
 ﻿using UnrealBuildTool;
 using System.Collections.Generic;
 
-public class FPSTemplateClientTarget : TargetRules
+public class RushlineClientTarget : TargetRules
 {
-	public FPSTemplateClientTarget(TargetInfo Target) : base(Target)
+	public RushlineClientTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Client;
 		DefaultBuildSettings = BuildSettingsVersion.V5;
